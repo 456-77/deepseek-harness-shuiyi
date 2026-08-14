@@ -1,0 +1,28 @@
+appId: ai.deepseek.harness
+productName: DeepSeek Harness
+directories:
+  output: dist
+  buildResources: build
+files:
+  - lib/**/*
+  - config/**/*
+  - package.json
+# No asar archive: the Cordis loader resolves out-of-tree plugins through
+# Windows junctions under $DSH_HOME/profiles/node_modules, and a junction
+# target must be a real directory — an app.asar path is a file to the OS, so
+# plugin resolution would fail. Real files also keep worker scripts and
+# native addons loadable without per-package unpack rules.
+asar: false
+win:
+  icon: build/icon.png
+  target:
+    - nsis
+    - portable
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+electronLanguages:
+  - en
+  - zh-CN
+npmRebuild: false

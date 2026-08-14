@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    // The desktop shell consumes built package artifacts (lib/types d.ts)
+    // through node_modules, never the repository source graph: clearing the
+    // base paths keeps tsc from pulling vendored sources into its build.
+    "paths": {}
+  },
+  "include": [
+    "src"
+  ]
+}

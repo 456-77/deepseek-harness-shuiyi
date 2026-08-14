@@ -39,3 +39,8 @@ worktrees/
 .agents/worktrees/
 .typert-*/
 pnpm-lock.yaml
+
+# apps/desktop build/pack artifacts (copy-assets.mjs + electron-builder outputs)
+apps/desktop/config/agent-presets/
+apps/desktop/dist*/
+apps/desktop/.deploy/
