@@ -250,7 +250,7 @@
     "ws": "^8.21.0",
     "yaml": "^2.9.0",
     "zod": "^4.4.3",
-    "zustand": "~4.4.7"
+    "zustand": "~5.0.14"
   },
   "devDependencies": {
     "electron": "43.4.0",
