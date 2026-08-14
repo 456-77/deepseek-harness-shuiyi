@@ -1,5 +1,3 @@
-import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
 import { composeError, Context } from '@deepseek-ai/cordis'
 import { isNonNullable, type Dict } from '@deepseek-ai/cosmokit'
 import { Entry, type EntryOptions } from './entry.ts'
@@ -161,7 +159,11 @@ export abstract class EntryTree {
         // No internal loader (Electron and other restricted runtimes): bare
         // specifiers resolve through a require rooted at the tree baseUrl, so
         // plugins resolve through the same module-fallback path the internal
-        // loader would use.
+        // loader would use. The node builtins load lazily: this branch never
+        // runs in a browser bundle, but a top-level `node:` import would fail
+        // its build (vite externalizes them).
+        const { createRequire } = await import('node:module')
+        const { pathToFileURL } = await import('node:url')
         return await import(/* @vite-ignore */pathToFileURL(createRequire(this.ctx.baseUrl!).resolve(name)).href)
       }
     }, getOuterStack)
