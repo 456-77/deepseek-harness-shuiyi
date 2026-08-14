@@ -10,6 +10,7 @@ import { FiberState, Inject, RegistryService, ValidationError } from '@deepseek-
 import type { Context, Plugin } from '@deepseek-ai/cordis'
 import { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import type {
+  FileAttachmentLimits,
   ImageAttachmentLimits,
   ImageAttachmentRef,
   SaveImageAttachment,
@@ -112,6 +113,11 @@ const ALL_COMPANION_TESTS = ['/scripts/test-invariants.spec.ts'] as const
 const ATTACHMENT_COMPANION = '../packages/attachment/attachment-local/src/invariant.ts'
 
 class TestAttachmentStore extends AttachmentStore {
+  readonly fileLimits: FileAttachmentLimits = {
+    maxFileBytes: 1,
+    maxFilesPerMessage: 1,
+    maxMessageFileBytes: 1,
+  }
   readonly imageLimits: ImageAttachmentLimits = {
     maxImageBytes: 1,
     maxImagesPerMessage: 1,

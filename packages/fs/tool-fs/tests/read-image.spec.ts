@@ -21,7 +21,7 @@ import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as FsPolicy from '@deepseek-ai/dsh-fs-observation-policy'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import { AttachmentId, AttachmentStore } from '@deepseek-ai/dsh-attachment'
-import type { ImageAttachmentLimits, ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@deepseek-ai/dsh-attachment'
+import type { FileAttachmentLimits, ImageAttachmentLimits, ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@deepseek-ai/dsh-attachment'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
 import {
   applyReadImageTool,
@@ -331,6 +331,11 @@ describe('argument and service preconditions', () => {
   it('refuses a media type the deployment does not accept', async () => {
     /** Store whose deployment accepts JPEG only. */
     class JpegOnlyStore extends AttachmentStore {
+      readonly fileLimits: FileAttachmentLimits = Object.freeze({
+        maxFileBytes: 1,
+        maxFilesPerMessage: 1,
+        maxMessageFileBytes: 1,
+      })
       readonly imageLimits: ImageAttachmentLimits = Object.freeze({
         maxImageBytes: 1024,
         maxImagesPerMessage: 1,
@@ -410,6 +415,11 @@ describe('image admission failures', () => {
   it('omits the display name when the store returns a reference without one', async () => {
     /** Store echoing a fixed nameless reference; deployments may strip names entirely. */
     class NamelessStore extends AttachmentStore {
+      readonly fileLimits: FileAttachmentLimits = Object.freeze({
+        maxFileBytes: 1,
+        maxFilesPerMessage: 1,
+        maxMessageFileBytes: 1,
+      })
       readonly imageLimits: ImageAttachmentLimits = Object.freeze({
         maxImageBytes: 1024,
         maxImagesPerMessage: 1,

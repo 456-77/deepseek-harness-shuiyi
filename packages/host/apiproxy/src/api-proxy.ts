@@ -3,9 +3,9 @@
  * narrow RpcRequest<P> and echoes request.rpcId on the RpcResponse<T>.
  */
 
-import { randomUUID } from 'node:crypto'
-import { mkdir, stat } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type { Agent, ModelSelection, ModelSelectionRef, AgentOptions, AgentStatus } from '@deepseek-ai/dsh-agent'
@@ -90,7 +90,7 @@ import type { ApprovalOutcome, ApprovalRequestId } from '@deepseek-ai/dsh-user-a
 // `ctx.get('approval')` without a value dependency on the seam (optional composition).
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { approvalResponsePayloadSchema } from './api/approvals.schema.ts'
-import { imageLimitsProjectionSchema, sessionListMetadataProjectionSchema } from './api/sessions.schema.ts'
+import { fileLimitsProjectionSchema, imageLimitsProjectionSchema, sessionListMetadataProjectionSchema } from './api/sessions.schema.ts'
 import { questionResponsePayloadSchema } from './api/questions.schema.ts'
 import type { ClientResponse, RpcError, RpcReceipt, RpcRequest, RpcResponse } from './api/rpc.ts'
 import { RpcId } from './api/rpc.ts'
@@ -139,29 +139,95 @@ export const DEFAULT_COLD_BLANK_PROBE_MAX_BYTES = 1024
 const MESSAGE_TYPES = new Set(['user/message', 'assistant/message'])
 
 /** Decode the browser payload while rejecting non-canonical base64 forms. */
-function decodeBase64(data: string): Uint8Array {
+function decodeBase64(data: string, kind: 'image' | 'file'): Uint8Array {
   const decoded = Buffer.from(data, 'base64')
   if (data.length === 0 || decoded.toString('base64') !== data) {
-    throw new AttachmentError('Image upload is not canonical base64.', 'INVALID_IMAGE_BASE64')
+    throw new AttachmentError(
+      'Attachment upload is not canonical base64.',
+      kind === 'image' ? 'INVALID_IMAGE_BASE64' : 'INVALID_FILE_BASE64',
+    )
   }
   return new Uint8Array(decoded)
 }
 
-/** Validate one prompt as a batch before publishing any durable image object. */
-async function durablePromptContent(ctx: Context, content: readonly PromptContentPart[]): Promise<ContentBlock[]> {
+/**
+ * Decode bytes as strict UTF-8 text, or return null when they are binary. A
+ * fatal decode failure marks binary; so does any NUL byte, which is valid
+ * UTF-8 but the common shape of zero-filled binary blocks.
+ * @param data - file bytes from the wire.
+ * @returns the decoded text, or null for binary content.
+ */
+function decodeTextOrNull(data: Uint8Array): string | null {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(data)
+    return text.includes('\u0000') ? null : text
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Reduce a browser-declared file name to one safe leaf component: path
+ * separators are stripped, control characters removed, and the result trimmed
+ * and capped, mirroring attachment-local's display-name policy.
+ * @param value - the caller-declared name.
+ * @returns the sanitized leaf, or 'file' when nothing usable remains.
+ */
+function safeFileLeaf(value: string): string {
+  const leaf = value.slice(Math.max(value.lastIndexOf('/'), value.lastIndexOf('\\')) + 1)
+  const clean = leaf.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 255)
+  return clean === '' ? 'file' : clean
+}
+
+/**
+ * Write one binary attachment under the session workspace and return its
+ * workspace-relative path (forward slashes; the model's cwd is the workspace
+ * root). The leaf is content-prefixed so attachments sharing a display name
+ * never overwrite one another.
+ * @param workspace - the session's workspace.
+ * @param sessionId - the owning session id.
+ * @param data - the binary bytes.
+ * @param name - the sanitized display leaf.
+ * @returns the workspace-relative path of the written copy.
+ */
+async function saveBinaryAttachment(
+  workspace: Workspace,
+  sessionId: SessionId,
+  data: Uint8Array,
+  name: string,
+): Promise<string> {
+  const digest = createHash('sha256').update(data).digest('hex').slice(0, 12)
+  const directory = join(workspace.path, '.dsh-attachments', String(sessionId))
+  const leaf = `${digest}-${name}`
+  await mkdir(directory, { recursive: true })
+  await writeFile(join(directory, leaf), data)
+  return `.dsh-attachments/${String(sessionId)}/${leaf}`
+}
+
+/** Validate one prompt as a batch before publishing any durable attachment object. */
+async function durablePromptContent(
+  ctx: Context,
+  content: readonly PromptContentPart[],
+  workspace: Workspace | undefined,
+  sessionId: SessionId,
+): Promise<ContentBlock[]> {
   if (content.every(part => part.type === 'text')) {
     return content.map(part => ({ type: 'text', text: part.text }))
   }
   const limits = ctx.attachments.imageLimits
-  if (content.filter(part => part.type === 'image').length > limits.maxImagesPerMessage) {
+  const imageCount = content.filter(part => part.type === 'image').length
+  if (imageCount > limits.maxImagesPerMessage) {
     throw new AttachmentError('Prompt exceeds the configured image-count limit.', 'TOO_MANY_IMAGES')
   }
   const prepared = content.map(part => part.type === 'text'
     ? part
-    : { part, data: decodeBase64(part.data) })
-  const images = prepared.filter((part): part is Extract<typeof part, { data: Uint8Array }> => 'data' in part)
-  const totalBytes = images.reduce((sum, image) => sum + image.data.byteLength, 0)
-  if (totalBytes > limits.maxMessageImageBytes) {
+    : { part, data: decodeBase64(part.data, part.type) })
+  const images = prepared.filter(
+    (item): item is { part: Extract<PromptContentPart, { type: 'image' }>; data: Uint8Array } =>
+      'data' in item && item.part.type === 'image',
+  )
+  const totalImageBytes = images.reduce((sum, image) => sum + image.data.byteLength, 0)
+  if (totalImageBytes > limits.maxMessageImageBytes) {
     throw new AttachmentError('Prompt exceeds the configured aggregate image-byte limit.', 'IMAGES_TOO_LARGE')
   }
   for (const image of images) {
@@ -171,18 +237,61 @@ async function durablePromptContent(ctx: Context, content: readonly PromptConten
       ...image.part.name === undefined ? {} : { name: image.part.name },
     })
   }
+  const files = prepared.filter(
+    (item): item is { part: Extract<PromptContentPart, { type: 'file' }>; data: Uint8Array } =>
+      'data' in item && item.part.type === 'file',
+  )
+  if (files.length > 0) {
+    const fileLimits = ctx.attachments.fileLimits
+    if (files.length > fileLimits.maxFilesPerMessage) {
+      throw new AttachmentError('Prompt exceeds the configured file-count limit.', 'TOO_MANY_FILES')
+    }
+    const totalFileBytes = files.reduce((sum, file) => sum + file.data.byteLength, 0)
+    if (totalFileBytes > fileLimits.maxMessageFileBytes) {
+      throw new AttachmentError('Prompt exceeds the configured aggregate file-byte limit.', 'FILES_TOO_LARGE')
+    }
+    for (const file of files) {
+      if (file.data.byteLength > fileLimits.maxFileBytes) {
+        throw new AttachmentError('Attachment exceeds the configured file-byte limit.', 'FILE_TOO_LARGE')
+      }
+    }
+    if (files.some(file => decodeTextOrNull(file.data) === null) && workspace === undefined) {
+      throw new AttachmentError('This session has no workspace, so binary attachments cannot be saved.', 'FILE_BINARY_NO_WORKSPACE')
+    }
+  }
   const blocks: ContentBlock[] = []
   for (const item of prepared) {
     if (!('data' in item)) {
       blocks.push({ type: 'text', text: item.text })
       continue
     }
-    const attachment = await ctx.attachments.saveImage({
-      data: item.data,
+    if (item.part.type === 'image') {
+      const attachment = await ctx.attachments.saveImage({
+        data: item.data,
+        mediaType: item.part.mediaType,
+        ...item.part.name === undefined ? {} : { name: item.part.name },
+      })
+      blocks.push({ type: 'image', attachment })
+      continue
+    }
+    const name = safeFileLeaf(item.part.name)
+    const text = decodeTextOrNull(item.data)
+    if (text !== null) {
+      blocks.push({ type: 'file', name, mediaType: item.part.mediaType, size: item.data.byteLength, text })
+      continue
+    }
+    // The batch guard above proves the workspace exists whenever any file is
+    // binary; the narrow-check restates that invariant at this use site.
+    if (workspace === undefined) {
+      throw new AttachmentError('This session has no workspace, so binary attachments cannot be saved.', 'FILE_BINARY_NO_WORKSPACE')
+    }
+    blocks.push({
+      type: 'file',
+      name,
       mediaType: item.part.mediaType,
-      ...item.part.name === undefined ? {} : { name: item.part.name },
+      size: item.data.byteLength,
+      path: await saveBinaryAttachment(workspace, sessionId, item.data, name),
     })
-    blocks.push({ type: 'image', attachment })
   }
   return blocks
 }
@@ -1319,6 +1428,20 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       init: () => null,
       apply: state => state,
       view: () => projectionCtx.attachments.imageLimits,
+      stateVersion: 1,
+    })
+  })
+
+  // The fileLimits projection unit mirrors imageLimits for file intake: the
+  // attachments service's file policy, constant per host boot, carried by
+  // baselines so clients can pre-check before sending.
+  ctx.inject(['sessionProjections', 'attachments'], (projectionCtx) => {
+    projectionCtx.sessionProjections.register<'fileLimits', null>({
+      key: 'fileLimits',
+      schema: fileLimitsProjectionSchema,
+      init: () => null,
+      apply: state => state,
+      view: () => projectionCtx.attachments.fileLimits,
       stateVersion: 1,
     })
   })
@@ -2480,6 +2603,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           ...(canonicalTimeZone === undefined ? {} : { clientTimeZone: canonicalTimeZone }),
         }
         const hasImage = content.some(part => part.type === 'image')
+        const hasFile = content.some(part => part.type === 'file')
         const admit = async (): Promise<RpcResponse<{ accepted: true }>> => {
           try {
             if (hasImage) {
@@ -2493,7 +2617,19 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
                 })
               }
             }
-            const durable = await durablePromptContent(ctx, content)
+            // Binary attachments are copied under the session workspace. A
+            // resolution failure only matters for those: text attachments
+            // never touch the workspace, and durablePromptContent rejects
+            // binary parts without one (FILE_BINARY_NO_WORKSPACE).
+            let workspace: Workspace | undefined
+            if (hasFile) {
+              try {
+                workspace = await forkWorkspace(agent.session)
+              } catch {
+                workspace = undefined
+              }
+            }
+            const durable = await durablePromptContent(ctx, content, workspace, sessionId)
             const message: UserMessage = createUserMessage({ content: durable, source })
             if (mode === 'steer') agent.steer(message)
             else agent.followup(message)
@@ -2513,7 +2649,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           }
           return ok(request, { accepted: true as const })
         }
-        return hasImage ? serializeImageAdmission(agent, admit) : admit()
+        return hasImage || hasFile ? serializeImageAdmission(agent, admit) : admit()
       },
 
       async attachment(request) {

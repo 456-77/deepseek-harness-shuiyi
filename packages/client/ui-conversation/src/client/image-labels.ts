@@ -5,7 +5,7 @@
 import type {
   AttachmentRailLabels, DropOverlayLabels, ImageLightboxLabels, MessageImageLabels,
 } from '@deepseek-ai/dsh-client-ui-attachment'
-import type { ImageAttachmentLimits } from '@deepseek-ai/dsh-attachment'
+import type { FileAttachmentLimits, ImageAttachmentLimits } from '@deepseek-ai/dsh-attachment'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConversationKey } from './locales.ts'
 
@@ -16,6 +16,21 @@ import type { ConversationKey } from './locales.ts'
  */
 export function imageSizeText(bytes: number): string {
   const mb = bytes / (1024 * 1024)
+  return `${Number.isInteger(mb) ? String(mb) : mb.toFixed(1)}MB`
+}
+
+/**
+ * Byte count as a user-facing file size spanning bytes through megabytes
+ * (`512B`, `3.4KB`, `1.2MB`) — attached files are commonly tiny, where
+ * megabyte rounding would collapse them to `0.0MB`.
+ * @param bytes - the byte count.
+ * @returns the sized text.
+ */
+export function fileSizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes}B`
+  const kb = bytes / 1024
+  if (kb < 1024) return `${Number.isInteger(kb) ? String(kb) : kb.toFixed(1)}KB`
+  const mb = kb / 1024
   return `${Number.isInteger(mb) ? String(mb) : mb.toFixed(1)}MB`
 }
 
@@ -32,11 +47,12 @@ export function imageSizeText(bytes: number): string {
 export function attachmentErrorText(
   t: Translate<ConversationKey>,
   reason: string,
-  limits?: ImageAttachmentLimits,
+  limits?: { image?: ImageAttachmentLimits; file?: FileAttachmentLimits },
 ): string {
   switch (reason) {
     case 'MODEL_DOES_NOT_SUPPORT_IMAGES': return t('image.modelUnsupported')
     case 'SUBAGENT_IMAGE_UNSUPPORTED': return t('image.subagentUnsupported')
+    case 'SUBAGENT_FILE_UNSUPPORTED': return t('file.subagentUnsupported')
     case 'IMAGE_TOO_MANY_PIXELS': return t('image.tooManyPixels')
     // Undecodable bytes or a declared type its bytes contradict: solvable by
     // replacing or re-exporting the file, so it reads as a format problem.
@@ -44,17 +60,29 @@ export function attachmentErrorText(
     case 'IMAGE_TYPE_MISMATCH':
       return t('image.unsupportedType')
     case 'TOO_MANY_IMAGES':
-      if (limits !== undefined) return t('image.tooMany', { count: limits.maxImagesPerMessage })
+      if (limits?.image !== undefined) return t('image.tooMany', { count: limits.image.maxImagesPerMessage })
       break
     case 'IMAGE_TOO_LARGE':
-      if (limits !== undefined) return t('image.fileTooLarge', { size: imageSizeText(limits.maxImageBytes) })
+      if (limits?.image !== undefined) return t('image.fileTooLarge', { size: imageSizeText(limits.image.maxImageBytes) })
       break
     case 'IMAGES_TOO_LARGE':
-      if (limits !== undefined) return t('image.totalTooLarge', { size: imageSizeText(limits.maxMessageImageBytes) })
+      if (limits?.image !== undefined) return t('image.totalTooLarge', { size: imageSizeText(limits.image.maxMessageImageBytes) })
       break
+    case 'TOO_MANY_FILES':
+      if (limits?.file !== undefined) return t('file.tooMany', { count: limits.file.maxFilesPerMessage })
+      break
+    case 'FILE_TOO_LARGE':
+      if (limits?.file !== undefined) return t('file.fileTooLarge', { size: imageSizeText(limits.file.maxFileBytes) })
+      break
+    case 'FILES_TOO_LARGE':
+      if (limits?.file !== undefined) return t('file.totalTooLarge', { size: imageSizeText(limits.file.maxMessageFileBytes) })
+      break
+    case 'FILE_BINARY_NO_WORKSPACE': return t('file.binaryNoWorkspace')
     default: break
   }
-  return t('image.sendFailed', { reason })
+  return reason === 'FILE_WORKSPACE_UNAVAILABLE' || reason.startsWith('FILE_') || reason === 'INVALID_FILE_BASE64'
+    ? t('file.sendFailed', { reason })
+    : t('image.sendFailed', { reason })
 }
 
 /**
@@ -92,12 +120,25 @@ export function messageImageLabels(t: Translate<ConversationKey>): MessageImageL
 export function dropOverlayLabels(
   t: Translate<ConversationKey>,
   accepting: boolean,
-  limits?: { count: number; size: string },
+  limits?: {
+    image?: { count: number; size: string }
+    file?: { count: number; size: string }
+  },
 ): DropOverlayLabels {
-  if (!accepting) return { title: t('image.dropBlocked') }
+  if (!accepting) return { title: t('file.dropBlocked') }
+  if (limits?.file !== undefined) {
+    return {
+      title: t('file.dropTitle'),
+      desc: t('file.dropDesc', {
+        imageCount: limits.image?.count ?? 0,
+        fileCount: limits.file.count,
+        fileSize: limits.file.size,
+      }),
+    }
+  }
   return {
     title: t('image.dropTitle'),
-    desc: limits === undefined ? undefined : t('image.dropDesc', { count: limits.count, size: limits.size }),
+    desc: limits?.image === undefined ? undefined : t('image.dropDesc', { count: limits.image.count, size: limits.image.size }),
   }
 }
 

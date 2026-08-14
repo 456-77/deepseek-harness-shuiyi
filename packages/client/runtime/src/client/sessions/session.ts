@@ -215,13 +215,17 @@ export class Session implements SessionFace {
           },
         }
       } else {
-        if (content.some(part => part.type === 'image')) {
+        const unsupported = content.find(part => part.type === 'image' || part.type === 'file')
+        if (unsupported !== undefined) {
+          const image = unsupported.type === 'image'
           result = {
             ok: false,
             error: {
               code: 'attachment-error',
-              message: 'Image input is unavailable for subagent continuations.',
-              details: { reason: 'SUBAGENT_IMAGE_UNSUPPORTED' },
+              message: image
+                ? 'Image input is unavailable for subagent continuations.'
+                : 'File attachments are unavailable for subagent continuations.',
+              details: { reason: image ? 'SUBAGENT_IMAGE_UNSUPPORTED' : 'SUBAGENT_FILE_UNSUPPORTED' },
             },
           }
         } else {

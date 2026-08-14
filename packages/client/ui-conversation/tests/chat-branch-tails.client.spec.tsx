@@ -106,6 +106,27 @@ describe('MessageItem arms', () => {
     expect(writeText).toHaveBeenCalledWith('hello bubble')
   })
 
+  it('renders attached files as name + size + text/binary cards above the bubble', () => {
+    render(
+      <MessageItem t={t} node={{
+        kind: 'user', seq: 2, time: Date.now(),
+        content: [
+          { type: 'file', name: 'notes.md', mediaType: 'text/markdown', size: 5, text: 'hello' },
+          { type: 'text', text: 'see above' },
+          { type: 'file', name: 'blob.bin', mediaType: 'application/octet-stream', size: 4, path: '.dsh-attachments/s-1/x-blob.bin' },
+        ] as never,
+        source: null,
+      }}
+      />,
+    )
+    expect(screen.getByRole('list')).toBeTruthy()
+    expect(screen.getByText('notes.md')).toBeTruthy()
+    expect(screen.getByText('blob.bin')).toBeTruthy()
+    expect(screen.getByText('文本')).toBeTruthy()
+    expect(screen.getByText('二进制')).toBeTruthy()
+    expect(screen.getByText('see above')).toBeTruthy()
+  })
+
   it('user copy falls back to execCommand when clipboard.writeText is unavailable', () => {
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,

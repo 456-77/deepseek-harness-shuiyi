@@ -2414,6 +2414,14 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         const userText = content.map(b => (b.type === 'text' ? b.text : '')).join('')
         const durable: ContentBlock[] = content.map((block) => {
           if (block.type === 'text') return block
+          if (block.type === 'file') {
+            // Fixture materialization: decode UTF-8 text in place (the real
+            // host may also save binary files to the workspace; the fixture
+            // stays in-memory).
+            let text: string
+            try { text = atob(block.data) } catch { text = '' }
+            return { type: 'file', name: block.name, mediaType: block.mediaType, size: block.size, text }
+          }
           const attachment: ImageAttachmentRef = {
             attachmentId: `fixture:${randomUuid()}` as AttachmentIdType,
             mediaType: block.mediaType,

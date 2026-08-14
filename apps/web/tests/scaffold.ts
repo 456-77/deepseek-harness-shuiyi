@@ -317,7 +317,9 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
       process.env.DEEPSEEK_API_KEY = originalDeepSeekCredential
     }
   }
-  const workspaceCwd = await realpath(await mkdtemp(join(tmpdir(), 'dsh-web-e2e-ws-')))
+  // Forward slashes everywhere: seed fixtures substitute `{{cwd}}` into JSON
+  // text, and a Windows backslash path would break the JSON parse.
+  const workspaceCwd = (await realpath(await mkdtemp(join(tmpdir(), 'dsh-web-e2e-ws-')))).replace(/\\/g, '/')
   // Isolated harness home: the settings/credentials rows resolve $DSH_HOME
   // paths at load, and an in-process boot must NEVER touch the developer's
   // real ~/.dsh document or credential file.

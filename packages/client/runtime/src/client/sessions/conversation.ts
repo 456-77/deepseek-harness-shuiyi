@@ -45,6 +45,7 @@ export type AssistantBlock =
   | { kind: 'text'; text: string }
   | { kind: 'reasoning'; text: string }
   | { kind: 'image'; attachment: ImageAttachmentRef }
+  | { kind: 'file'; name: string; mediaType: string; size: number; text?: string; path?: string }
   | { kind: 'tool-call'; callId: string; name: string; argsRaw: string }
   | { kind: 'other'; block: unknown }
 
@@ -67,6 +68,7 @@ export function toAssistantBlock(block: ContentBlock): AssistantBlock {
     case 'text': return { kind: 'text', text: block.text }
     case 'reasoning': return { kind: 'reasoning', text: block.text }
     case 'image': return { kind: 'image', attachment: block.attachment }
+    case 'file': return { kind: 'file', name: block.name, mediaType: block.mediaType, size: block.size, ...block.text === undefined ? {} : { text: block.text }, ...block.path === undefined ? {} : { path: block.path } }
     case 'tool-call': return { kind: 'tool-call', callId: String(block.id), name: block.name, argsRaw: block.arguments }
     default: return { kind: 'other', block }
   }

@@ -88,6 +88,18 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
       // Grouped into tool rows by ChatView; hasVisible above skips an empty shell.
       case 'tool-call':
         break
+      // Files are user-input blocks; assistant output never carries them, so
+      // an unexpected one falls back to the generic block render.
+      case 'file':
+        rendered.push(
+          <JsonBlock
+            key={i}
+            label={t('message.unknownBlock')}
+            payload={block}
+            truncatedLabel={total => t('json.truncated', { total })}
+          />,
+        )
+        break
       default:
         rendered.push(
           <JsonBlock

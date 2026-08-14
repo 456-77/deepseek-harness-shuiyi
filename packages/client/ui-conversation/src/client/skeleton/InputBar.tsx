@@ -13,6 +13,7 @@ import {
   IconPlusOutline16, IconWarningOutline16, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { AttachmentRail, DropOverlay, ImageLightbox } from '@deepseek-ai/dsh-client-ui-attachment'
+import { isImageMediaType } from '../service.ts'
 import type { AttachmentRailItem } from '@deepseek-ai/dsh-client-ui-attachment'
 // Type-only: the `plan` projection key merge (the TodoDock posture — the
 // composer reads a host-computed value; the domain owns the key).
@@ -27,7 +28,7 @@ import type { ComposerAttachment, ComposerBarProps } from '../contract/slots.ts'
 import { deriveDecorations } from '../input/decorations.ts'
 import type { DraftDecorations } from '../input/decorations.ts'
 import {
-  attachmentErrorText, attachmentRailLabels, dropOverlayLabels, imageSizeText, lightboxLabels,
+  attachmentErrorText, attachmentRailLabels, dropOverlayLabels, fileSizeText, imageSizeText, lightboxLabels,
 } from '../image-labels.ts'
 import { ContextMeter } from './ContextMeter.tsx'
 import { PermissionSelect } from './PermissionSelect.tsx'
@@ -36,15 +37,15 @@ import css from './InputBar.module.css'
 /** Decoration product of the no-session state (no machine, empty draft). */
 const INERT_DECORATIONS: DraftDecorations = { token: null, chips: [], textRefs: [], hint: null }
 
-/** Rail thumbnail carrying its source attachment for the open/remove callbacks. */
+/** Rail thumbnail carrying its source image for the open/remove callbacks. */
 interface ComposerRailItem extends AttachmentRailItem {
-  attachment: ComposerAttachment
+  attachment: Extract<ComposerAttachment, { kind: 'image' }>
 }
 
 export type InputBarProps = ComposerBarProps
 
 export function InputBar({
-  useSession, useInput, inputActions, keyboard, addImages, removeImage, draftImages,
+  useSession, useInput, inputActions, keyboard, addAttachments, removeAttachment, draftAttachments,
   resolveSubmitMode, toggleCommandMenu, stop, command, t,
   renderSlot, useNotices, useLexicon, useMenuLauncher,
   useProjection, sessionId, variant, disabled: inert = false, blocked,
@@ -69,11 +70,11 @@ export function InputBar({
   const live = input !== undefined && keyboard !== undefined && inputActions !== undefined
   const draft = input?.draft ?? ''
   const attachments = useMemo(
-    () => input === undefined || draftImages === undefined ? [] : draftImages(input.imageIds),
-    [draftImages, input?.imageIds],
+    () => input === undefined || draftAttachments === undefined ? [] : draftAttachments(input.attachmentIds),
+    [draftAttachments, input?.attachmentIds],
   )
   const empty = draft.trim() === '' && attachments.length === 0
-  const [preview, setPreview] = useState<ComposerAttachment | null>(null)
+  const [preview, setPreview] = useState<Extract<ComposerAttachment, { kind: 'image' }> | null>(null)
   const [dragActive, setDragActive] = useState(false)
   // Transient error banner (image-intake rejections and prompt failures): the
   // seq keys the Toast so an identical repeated message restarts the
@@ -85,9 +86,11 @@ export function InputBar({
     setToast({ seq: toastSeq.current, text })
   }, [])
   const dismissToast = useCallback(() => { setToast(null) }, [])
-  // The deployment's image-intake limits (absent while no attachment service
-  // is composed — the pre-check below then defers entirely to the host).
+  // The deployment's image- and file-intake limits (absent while no
+  // attachment service is composed — the pre-check below then defers
+  // entirely to the host).
   const imageLimits = useProjection('imageLimits')
+  const fileLimits = useProjection('fileLimits')
   // Prompt failures are ordinary failures (no create/attach transaction exists
   // anymore): the toast announces promptError, the draft stays in the machine,
   // and the user resubmits. A remount over a session whose machine still holds
@@ -98,10 +101,13 @@ export function InputBar({
   useEffect(() => {
     if (promptError === null) return
     showToast(promptError.error.code === 'attachment-error'
-      ? attachmentErrorText(t, promptError.error.details.reason, imageLimits)
+      ? attachmentErrorText(t, promptError.error.details.reason,
+        imageLimits === undefined && fileLimits === undefined ? undefined
+          : { ...imageLimits === undefined ? {} : { image: imageLimits }, ...fileLimits === undefined ? {} : { file: fileLimits } })
       : `${promptError.error.message} (${promptError.error.code})`)
-  }, [promptError, showToast, t, imageLimits])
+  }, [promptError, showToast, t, imageLimits, fileLimits])
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const cardRef = useRef<HTMLDivElement | null>(null)
   const dragDepthRef = useRef(0)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -149,10 +155,10 @@ export function InputBar({
 
   useEffect(() => {
     if (input === undefined || inputActions === undefined) return
-    if (attachments.length !== input.imageIds.length) {
-      inputActions.pruneImages(attachments.map(attachment => attachment.id))
+    if (attachments.length !== input.attachmentIds.length) {
+      inputActions.pruneAttachments(attachments.map(attachment => attachment.id))
     }
-  }, [attachments, input?.imageIds, inputActions])
+  }, [attachments, input?.attachmentIds, inputActions])
 
   useEffect(() => {
     if (preview !== null && !attachments.some(attachment => attachment.id === preview.id)) setPreview(null)
@@ -397,7 +403,7 @@ export function InputBar({
       .filter(item => item.kind === 'file')
       .map(item => item.getAsFile())
       .filter((file): file is File => file !== null)
-    if (files.length > 0) intakeImages(files)
+    if (files.length > 0) intakeAttachments(files)
     const text = e.clipboardData.getData('text/plain')
     if (text === '') {
       if (files.length > 0) e.preventDefault()
@@ -420,33 +426,46 @@ export function InputBar({
   // a projected limit is refused as a whole batch, announced immediately, and
   // never enters the rail — no more submit-time failure rolling the rail
   // back. The host enforces the same limits at submit for callers that bypass
-  // this composer.
-  const intakeImages = useCallback((files: readonly File[]): void => {
-    if (addImages === undefined || files.length === 0) return
+  // this composer. Limits are checked per kind: browser-declared image MIME
+  // types count against the image policy, every other file against the file
+  // policy.
+  const intakeAttachments = useCallback((files: readonly File[]): void => {
+    if (addAttachments === undefined || files.length === 0) return
     const rejected = ((): string | null => {
-      if (imageLimits !== undefined) {
-        // Format precedes limits (DeepSeek Chat's filter order): a batch with
-        // a non-image must announce the format problem, not a count or size
-        // it could never pass anyway — addImages rejects it authoritatively.
-        if (files.some(file => !(imageLimits.mediaTypes as readonly string[]).includes(file.type))) {
-          return addImages(files)
-        }
-        if (attachments.length + files.length > imageLimits.maxImagesPerMessage) {
+      const images = files.filter(file => isImageMediaType(file.type))
+      const others = files.filter(file => !isImageMediaType(file.type))
+      if (images.length > 0 && imageLimits !== undefined) {
+        const imageCount = attachments.reduce((sum, a) => sum + (a.kind === 'image' ? 1 : 0), 0)
+        if (imageCount + images.length > imageLimits.maxImagesPerMessage) {
           return t('image.tooMany', { count: imageLimits.maxImagesPerMessage })
         }
-        if (files.some(file => file.size > imageLimits.maxImageBytes)) {
+        if (images.some(file => file.size > imageLimits.maxImageBytes)) {
           return t('image.fileTooLarge', { size: imageSizeText(imageLimits.maxImageBytes) })
         }
-        const total = attachments.reduce((sum, attachment) => sum + attachment.file.size, 0)
-          + files.reduce((sum, file) => sum + file.size, 0)
+        const total = attachments.reduce((sum, a) => sum + (a.kind === 'image' ? a.file.size : 0), 0)
+          + images.reduce((sum, file) => sum + file.size, 0)
         if (total > imageLimits.maxMessageImageBytes) {
           return t('image.totalTooLarge', { size: imageSizeText(imageLimits.maxMessageImageBytes) })
         }
       }
-      return addImages(files)
+      if (others.length > 0 && fileLimits !== undefined) {
+        const fileCount = attachments.reduce((sum, a) => sum + (a.kind === 'file' ? 1 : 0), 0)
+        if (fileCount + others.length > fileLimits.maxFilesPerMessage) {
+          return t('file.tooMany', { count: fileLimits.maxFilesPerMessage })
+        }
+        if (others.some(file => file.size > fileLimits.maxFileBytes)) {
+          return t('file.fileTooLarge', { size: imageSizeText(fileLimits.maxFileBytes) })
+        }
+        const total = attachments.reduce((sum, a) => sum + (a.kind === 'file' ? a.file.size : 0), 0)
+          + others.reduce((sum, file) => sum + file.size, 0)
+        if (total > fileLimits.maxMessageFileBytes) {
+          return t('file.totalTooLarge', { size: imageSizeText(fileLimits.maxMessageFileBytes) })
+        }
+      }
+      return addAttachments(files)
     })()
     if (rejected !== null) showToast(rejected)
-  }, [addImages, attachments, imageLimits, showToast, t])
+  }, [addAttachments, attachments, imageLimits, fileLimits, showToast, t])
 
   // Whole-page file-drop intake (DeepSeek Chat behavior): the listeners live
   // on the document so a drop anywhere over the window adds images, not only
@@ -455,7 +474,7 @@ export function InputBar({
   // Text drags carry no 'Files' type and pass through untouched, keeping the
   // native drop-text-into-textarea path. The overlay layer itself is
   // pointer-inert, so it never disturbs the enter/leave count.
-  const canAcceptDrop = !locked && !machineBusy && addImages !== undefined
+  const canAcceptDrop = !locked && !machineBusy && addAttachments !== undefined
   useEffect(() => {
     const hasFiles = (event: globalThis.DragEvent): boolean =>
       event.dataTransfer?.types.includes('Files') ?? false
@@ -489,7 +508,7 @@ export function InputBar({
       event.preventDefault()
       reset()
       if (!canAcceptDrop) return
-      intakeImages([...(event.dataTransfer?.files ?? [])])
+      intakeAttachments([...(event.dataTransfer?.files ?? [])])
     }
     document.addEventListener('dragenter', onDragEnter)
     document.addEventListener('dragover', onDragOver)
@@ -503,19 +522,25 @@ export function InputBar({
       document.removeEventListener('drop', onDrop)
       window.removeEventListener('dragend', reset)
     }
-  }, [canAcceptDrop, intakeImages])
+  }, [canAcceptDrop, intakeAttachments])
 
   const closePreview = useCallback(() => { setPreview(null) }, [])
 
-  // Rail thumbnails with their strings resolved here: the attachment atoms are
-  // zero-cordis and read no locale.
-  const railItems = useMemo<ComposerRailItem[]>(() => attachments.map(attachment => ({
-    id: attachment.id,
-    previewUrl: attachment.previewUrl,
-    alt: attachment.file.name || t('image.pending'),
-    removeLabel: t('image.remove', { name: attachment.file.name }),
-    attachment,
-  })), [attachments, t])
+  // Rail thumbnails (images only) with their strings resolved here: the
+  // attachment atoms are zero-cordis and read no locale.
+  const railItems = useMemo<ComposerRailItem[]>(() => attachments
+    .filter((attachment): attachment is Extract<ComposerAttachment, { kind: 'image' }> => attachment.kind === 'image')
+    .map(attachment => ({
+      id: attachment.id,
+      previewUrl: attachment.previewUrl,
+      alt: attachment.file.name || t('image.pending'),
+      removeLabel: t('image.remove', { name: attachment.file.name }),
+      attachment,
+    })), [attachments, t])
+  const fileAttachments = useMemo(
+    () => attachments.filter((attachment): attachment is Extract<ComposerAttachment, { kind: 'file' }> => attachment.kind === 'file'),
+    [attachments],
+  )
 
   const onSelect = (e: React.SyntheticEvent<HTMLTextAreaElement>): void => {
     // Any caret/selection gesture ends a live paste attempt (the machine
@@ -642,12 +667,30 @@ export function InputBar({
       {dragActive && (
         <DropOverlay
           disabled={!canAcceptDrop}
-          labels={dropOverlayLabels(t, canAcceptDrop, imageLimits === undefined ? undefined : {
-            count: imageLimits.maxImagesPerMessage,
-            size: imageSizeText(imageLimits.maxImageBytes),
+          labels={dropOverlayLabels(t, canAcceptDrop, {
+            ...imageLimits === undefined ? {} : {
+              image: { count: imageLimits.maxImagesPerMessage, size: imageSizeText(imageLimits.maxImageBytes) },
+            },
+            ...fileLimits === undefined ? {} : {
+              file: { count: fileLimits.maxFilesPerMessage, size: imageSizeText(fileLimits.maxFileBytes) },
+            },
           })}
         />
       )}
+      {/* The file picker lives off-screen; the attach button above is its only trigger. */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className={css.fileInput}
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(e) => {
+          const files = Array.from(e.currentTarget.files ?? [])
+          e.currentTarget.value = ''
+          intakeAttachments(files)
+        }}
+      />
       {toast !== null && (
         <Toast
           key={toast.seq}
@@ -682,8 +725,29 @@ export function InputBar({
               items={railItems}
               labels={attachmentRailLabels(t)}
               onOpen={(item) => { setPreview(item.attachment) }}
-              onRemove={(item) => { removeImage?.(item.attachment.id) }}
+              onRemove={(item) => { removeAttachment?.(item.attachment.id) }}
             />
+          </div>
+        )}
+        {fileAttachments.length > 0 && (
+          <div className={css.fileRail} role="list" aria-label={t('file.pending')}>
+            {fileAttachments.map(attachment => (
+              <span key={attachment.id} className={css.fileChip} role="listitem" title={attachment.file.name}>
+                <span className={css.fileChipName}>{attachment.file.name}</span>
+                <span className={css.fileChipSize}>{fileSizeText(attachment.file.size)}</span>
+                <button
+                  type="button"
+                  className={css.fileChipRemove}
+                  aria-label={t('file.remove', { name: attachment.file.name })}
+                  onMouseDown={keepFocus}
+                  onClick={() => { removeAttachment?.(attachment.id) }}
+                >
+                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
+                    <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </span>
+            ))}
           </div>
         )}
         {/* One scrollport, two text layers. The hidden mirror renders draft+'\n' and stretches the
@@ -731,6 +795,20 @@ export function InputBar({
         </div>
         <div className={css.row}>
           <div className={css.tools}>
+            <Tooltip label={t('input.attach')} side="top" delayMs={500}>
+              <button
+                type="button"
+                className={css.add}
+                aria-label={t('input.attach')}
+                disabled={locked || addAttachments === undefined}
+                onMouseDown={keepFocus}
+                onClick={() => { fileInputRef.current?.click() }}
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                  <path d="M8.35 1.65a3.5 3.5 0 0 1 4.95 4.95l-5.657 5.657a2.25 2.25 0 0 1-3.182-3.182l5.657-5.657a.75.75 0 1 1 1.06 1.06l-5.656 5.657a.75.75 0 0 0 1.06 1.06l5.657-5.656a2 2 0 1 0-2.828-2.829l-5.657 5.657a3.75 3.75 0 1 0 5.303 5.303l5.657-5.657a.75.75 0 1 1 1.06 1.061z" fill="currentColor" />
+                </svg>
+              </button>
+            </Tooltip>
             <Tooltip label={t('input.commands')} side="top" delayMs={500}>
               <button
                 type="button"

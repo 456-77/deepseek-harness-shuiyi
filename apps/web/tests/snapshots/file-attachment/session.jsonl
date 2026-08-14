@@ -1,0 +1,7 @@
+{"type":"session","version":0,"id":"{{sessionId}}","createdAt":1784973850091,"cwd":"{{cwd}}/workspace"}
+{"type":"turn/start","seq":0,"time":1784973850102,"data":{"turn":1,"trigger":{"kind":"message","source":{"kind":"user","rpcId":"{{rpcId}}"}}}}
+{"type":"user/message","seq":1,"time":1784973850103,"data":{"content":[{"type":"text","text":"Review the attached files"},{"type":"file","name":"README.md","mediaType":"text/markdown","size":19,"text":"# Attachment demo\n"},{"type":"file","name":"blob.bin","mediaType":"application/octet-stream","size":4096,"path":".dsh-attachments/s-1/abcd1234-blob.bin"}],"source":{"kind":"user","rpcId":"{{rpcId}}"}},"surfaceOp":"append"}
+{"type":"session/title","seq":2,"time":1784973850105,"data":{"title":"Review the attached files","messageSeqs":[1],"source":{"kind":"fallback"}}}
+{"type":"step/start","seq":3,"time":1784973850106,"data":{"turn":1,"step":1}}
+{"type":"step/end","seq":4,"time":1784973850107,"data":{"turn":1,"step":1}}
+{"type":"turn/end","seq":5,"time":1784973850108,"data":{"turn":1,"reason":{"kind":"completed"}}}

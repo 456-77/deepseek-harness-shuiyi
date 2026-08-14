@@ -4,17 +4,17 @@
  * @module dsh-llm-pi-ai/context
  */
 
-import { CallId, contentHasImage, LlmError } from '@deepseek-ai/dsh-llm'
+import { CallId, contentHasImage, fileBlockModelText, LlmError } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, GenerateOptions, Message } from '@deepseek-ai/dsh-llm'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import type { Context as PiContext, ImageContent, Message as PiMessage, TextContent, Tool as PiTool } from '@earendil-works/pi-ai'
 import { toPiAssistant } from './replay.ts'
 
-/** Join the text blocks of a harness message. */
+/** Join the text-bearing blocks of a harness message; file blocks render through the shared model-text contract. */
 function flattenText(message: Message): string {
   return message.content
-    .filter(block => block.type === 'text')
-    .map(block => block.text)
+    .filter(block => block.type === 'text' || block.type === 'file')
+    .map(block => block.type === 'text' ? block.text : fileBlockModelText(block))
     .join('')
 }
 
@@ -45,6 +45,9 @@ async function userContent(
         })
         break
       }
+      case 'file':
+        content.push({ type: 'text', text: fileBlockModelText(block) })
+        break
       case 'tool-result':
         {
           const nested = await userContent(block.content, attachments)

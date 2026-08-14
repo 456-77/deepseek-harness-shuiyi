@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId, AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import type {
+  FileAttachmentLimits,
   ImageAttachmentLimits,
   ImageAttachmentRef,
   SaveImageAttachment,
@@ -65,6 +66,11 @@ async function harness(image?: StoredImageAttachment): Promise<Context> {
   if (image !== undefined) {
     const fixture = image
     class E2eAttachmentStore extends AttachmentStore {
+      readonly fileLimits: FileAttachmentLimits = {
+        maxFileBytes: 1,
+        maxFilesPerMessage: 1,
+        maxMessageFileBytes: 1,
+      }
       readonly imageLimits: ImageAttachmentLimits = {
         maxImageBytes: fixture.data.byteLength,
         maxImagesPerMessage: 1,

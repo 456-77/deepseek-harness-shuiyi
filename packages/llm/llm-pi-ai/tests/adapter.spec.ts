@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId, AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import type {
+  FileAttachmentLimits,
   ImageAttachmentLimits,
   ImageAttachmentRef,
   SaveImageAttachment,
@@ -212,6 +213,11 @@ describe('PiAiAdapter provider routing', () => {
       Promise.resolve({ ref, data: Uint8Array.of(1) }))
 
     class LateAttachmentStore extends AttachmentStore {
+      readonly fileLimits: FileAttachmentLimits = {
+        maxFileBytes: 1,
+        maxFilesPerMessage: 1,
+        maxMessageFileBytes: 1,
+      }
       readonly imageLimits: ImageAttachmentLimits = {
         maxImageBytes: 1,
         maxImagesPerMessage: 1,

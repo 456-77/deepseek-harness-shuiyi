@@ -5,6 +5,9 @@
  * boundary for a running selection change.
  */
 
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
@@ -193,6 +196,136 @@ describe('Web session model selection', () => {
       error: { code: 'attachment-error', details: { reason: 'TOO_MANY_IMAGES' } },
     })
     expect(saveImage).toHaveBeenCalledTimes(2)
+    await ctx.fiber.dispose()
+  })
+
+  it('promotes a text file to a durable file block with its decoded content', async () => {
+    const { ctx, agent, sessionId } = await harness()
+    ctx.provide('attachments', {
+      imageLimits: { maxImageBytes: 4, maxImagesPerMessage: 2, maxMessageImageBytes: 4, maxImagePixels: 4, mediaTypes: ['image/png'] },
+      fileLimits: { maxFileBytes: 16, maxFilesPerMessage: 2, maxMessageFileBytes: 16 },
+      validateImage: vi.fn(),
+      saveImage: vi.fn(),
+    } as never)
+    const followup = vi.fn()
+    Object.assign(agent, { followup })
+    const api = createApiProxy(ctx, {
+      defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
+      cwd: '/tmp',
+    })
+    const result = await api.sessions.prompt(request({
+      sessionId,
+      mode: 'queue' as const,
+      content: [
+        { type: 'text' as const, text: 'read this' },
+        { type: 'file' as const, name: 'notes.md', mediaType: 'text/markdown', size: 5, data: Buffer.from('hello').toString('base64') },
+      ],
+    }))
+    expect(result.result.ok).toBe(true)
+    expect((followup.mock.calls[0]?.[0] as UserMessage).content).toEqual([
+      { type: 'text', text: 'read this' },
+      { type: 'file', name: 'notes.md', mediaType: 'text/markdown', size: 5, text: 'hello' },
+    ])
+    await ctx.fiber.dispose()
+  })
+
+  it('rejects binary files without a session workspace', async () => {
+    const { ctx, sessionId } = await harness()
+    ctx.provide('attachments', {
+      imageLimits: { maxImageBytes: 4, maxImagesPerMessage: 2, maxMessageImageBytes: 4, maxImagePixels: 4, mediaTypes: ['image/png'] },
+      fileLimits: { maxFileBytes: 16, maxFilesPerMessage: 2, maxMessageFileBytes: 16 },
+      validateImage: vi.fn(),
+      saveImage: vi.fn(),
+    } as never)
+    const api = createApiProxy(ctx, {
+      defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
+      cwd: '/tmp',
+    })
+    // Invalid UTF-8 (a stray continuation byte) marks binary content.
+    const binary = Buffer.from(Uint8Array.of(0, 159, 146, 150)).toString('base64')
+    const result = await api.sessions.prompt(request({
+      sessionId,
+      mode: 'queue' as const,
+      content: [{ type: 'file' as const, name: 'blob.bin', mediaType: 'application/octet-stream', size: 4, data: binary }],
+    }))
+    expect(result.result).toMatchObject({
+      ok: false,
+      error: { code: 'attachment-error', details: { reason: 'FILE_BINARY_NO_WORKSPACE' } },
+    })
+    await ctx.fiber.dispose()
+  })
+
+  it('copies binary files under the session workspace and records the relative path', async () => {
+    const { ctx, agent, sessionId } = await harness()
+    const root = mkdtempSync(join(tmpdir(), 'dsh-file-attachment-'))
+    ctx.provide('attachments', {
+      imageLimits: { maxImageBytes: 4, maxImagesPerMessage: 2, maxMessageImageBytes: 4, maxImagePixels: 4, mediaTypes: ['image/png'] },
+      fileLimits: { maxFileBytes: 16, maxFilesPerMessage: 2, maxMessageFileBytes: 16 },
+      validateImage: vi.fn(),
+      saveImage: vi.fn(),
+    } as never)
+    ctx.provide('workspaceRegistry', {
+      list: () => [{ id: 'ws-1', path: root, title: 't', sessionIds: [sessionId], createdAt: 0, updatedAt: 0 }],
+    } as never)
+    const followup = vi.fn()
+    Object.assign(agent, { followup })
+    const api = createApiProxy(ctx, {
+      defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
+      cwd: '/tmp',
+    })
+    const binary = Buffer.from(Uint8Array.of(0, 159, 146, 150)).toString('base64')
+    const result = await api.sessions.prompt(request({
+      sessionId,
+      mode: 'queue' as const,
+      content: [{ type: 'file' as const, name: 'blob.bin', mediaType: 'application/octet-stream', size: 4, data: binary }],
+    }))
+    expect(result.result.ok).toBe(true)
+    const block = (followup.mock.calls[0]?.[0] as UserMessage).content[0] as { type: 'file'; path?: string; text?: string }
+    expect(block.type).toBe('file')
+    expect(block.path).toMatch(new RegExp(`^\\.dsh-attachments/${String(sessionId)}/[a-f0-9]{12}-blob\\.bin$`))
+    expect(block.text).toBeUndefined()
+    await ctx.fiber.dispose()
+  })
+
+  it('applies the file count and byte limits before publishing any durable block', async () => {
+    const { ctx, sessionId } = await harness()
+    ctx.provide('attachments', {
+      imageLimits: { maxImageBytes: 4, maxImagesPerMessage: 2, maxMessageImageBytes: 4, maxImagePixels: 4, mediaTypes: ['image/png'] },
+      fileLimits: { maxFileBytes: 4, maxFilesPerMessage: 2, maxMessageFileBytes: 16 },
+      validateImage: vi.fn(),
+      saveImage: vi.fn(),
+    } as never)
+    const api = createApiProxy(ctx, {
+      defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
+      cwd: '/tmp',
+    })
+    const text = Buffer.from('hello').toString('base64')
+    const count = await api.sessions.prompt(request({
+      sessionId,
+      mode: 'queue' as const,
+      content: [
+        { type: 'file' as const, name: 'a.txt', mediaType: 'text/plain', size: 5, data: text },
+        { type: 'file' as const, name: 'b.txt', mediaType: 'text/plain', size: 5, data: text },
+        { type: 'file' as const, name: 'c.txt', mediaType: 'text/plain', size: 5, data: text },
+      ],
+    }))
+    expect(count.result).toMatchObject({ ok: false, error: { details: { reason: 'TOO_MANY_FILES' } } })
+    // The aggregate check precedes the per-file check, mirroring the image path.
+    const aggregate = await api.sessions.prompt(request({
+      sessionId,
+      mode: 'queue' as const,
+      content: [
+        { type: 'file' as const, name: 'a.txt', mediaType: 'text/plain', size: 9, data: Buffer.from('123456789').toString('base64') },
+        { type: 'file' as const, name: 'b.txt', mediaType: 'text/plain', size: 9, data: Buffer.from('123456789').toString('base64') },
+      ],
+    }))
+    expect(aggregate.result).toMatchObject({ ok: false, error: { details: { reason: 'FILES_TOO_LARGE' } } })
+    const perFile = await api.sessions.prompt(request({
+      sessionId,
+      mode: 'queue' as const,
+      content: [{ type: 'file' as const, name: 'big.txt', mediaType: 'text/plain', size: 9, data: Buffer.from('123456789').toString('base64') }],
+    }))
+    expect(perFile.result).toMatchObject({ ok: false, error: { details: { reason: 'FILE_TOO_LARGE' } } })
     await ctx.fiber.dispose()
   })
 

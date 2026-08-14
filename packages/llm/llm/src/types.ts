@@ -74,6 +74,26 @@ export interface ImageBlock {
   attachment: ImageAttachmentRef
 }
 
+/**
+ * One user-attached file materialized for the model and the session log.
+ * Text files carry their decoded content in `text`; binary files are copied
+ * into the session workspace and carry the workspace-relative `path` instead.
+ * Exactly one of `text` / `path` is set.
+ */
+export interface FileBlock {
+  type: 'file'
+  /** Original display name stripped of path components. */
+  name: string
+  /** Browser-declared MIME type; may be empty. */
+  mediaType: string
+  /** Exact byte length of the original file. */
+  size: number
+  /** Text files: the decoded UTF-8 content the model sees. */
+  text?: string
+  /** Binary files: workspace-relative path of the materialized copy. */
+  path?: string
+}
+
 /** A tool invocation requested by the model. */
 export interface ToolCallBlock {
   type: 'tool-call'
@@ -100,6 +120,7 @@ export interface ContentBlockMap {
   'text': TextBlock
   'reasoning': ReasoningBlock
   'image': ImageBlock
+  'file': FileBlock
   'tool-call': ToolCallBlock
   'tool-result': ToolResultBlock
 }

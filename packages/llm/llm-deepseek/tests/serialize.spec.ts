@@ -146,6 +146,34 @@ describe('serializeMessages', () => {
     })])).toThrow(expect.objectContaining({ code: 'UNSUPPORTED_CONTENT' }))
   })
 
+  it('renders file blocks through the shared model-text contract', () => {
+    const wire = serializeMessages([createUserMessage({
+      content: [
+        { type: 'text', text: 'see ' },
+        { type: 'file', name: 'notes.md', mediaType: 'text/markdown', size: 5, text: 'hello' },
+      ],
+      source: { kind: 'plugin', plugin: 'test' },
+    })])
+    expect(wire).toEqual([{ role: 'user', content: 'see [附件：notes.md]\nhello' }])
+  })
+
+  it('renders binary file blocks as workspace path references', () => {
+    const wire = serializeMessages([createUserMessage({
+      content: [{
+        type: 'file',
+        name: 'blob.bin',
+        mediaType: 'application/octet-stream',
+        size: 4,
+        path: '.dsh-attachments/s-1/abcd-blob.bin',
+      }],
+      source: { kind: 'plugin', plugin: 'test' },
+    })])
+    expect(wire).toEqual([{
+      role: 'user',
+      content: '[附件：blob.bin] 二进制文件已保存到工作区：.dsh-attachments/s-1/abcd-blob.bin（4 字节），可用文件工具读取。',
+    }])
+  })
+
   it('emits an empty user message rather than dropping block-less messages', () => {
     const wire = serializeMessages([createUserMessage({
       content: [],

@@ -2,6 +2,7 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import type {
+  FileAttachmentLimits,
   ImageAttachmentLimits,
   ImageAttachmentRef,
   SaveImageAttachment,
@@ -12,6 +13,7 @@ export { AttachmentId } from './brand.ts'
 export { AttachmentError } from './error.ts'
 export type {
   AttachmentId as AttachmentIdType,
+  FileAttachmentLimits,
   ImageAttachmentLimits,
   ImageAttachmentRef,
   ImageMediaType,
@@ -33,6 +35,9 @@ export abstract class AttachmentStore extends Service {
 
   /** Deployment-resolved image policy used by authoritative and fast-path validation. */
   abstract readonly imageLimits: ImageAttachmentLimits
+
+  /** Deployment-resolved file policy used by prompt admission. */
+  abstract readonly fileLimits: FileAttachmentLimits
 
   /**
    * Validate one image without persisting it.

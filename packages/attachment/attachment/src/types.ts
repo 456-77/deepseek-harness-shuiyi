@@ -23,6 +23,16 @@ export interface ImageAttachmentRef {
   name?: string
 }
 
+/** Deployment-resolved limits used by file-intake admission. */
+export interface FileAttachmentLimits {
+  /** Maximum bytes accepted for one attached file. */
+  maxFileBytes: number
+  /** Maximum file count accepted in one submitted message. */
+  maxFilesPerMessage: number
+  /** Maximum aggregate bytes accepted in one submitted message. */
+  maxMessageFileBytes: number
+}
+
 /** Deployment-resolved limits used by upload admission and request buffering. */
 export interface ImageAttachmentLimits {
   maxImageBytes: number

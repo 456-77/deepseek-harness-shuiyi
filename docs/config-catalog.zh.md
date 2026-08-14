@@ -337,10 +337,16 @@ export interface Config {
   maxMessageImageBytes?: number
   /** Maximum intrinsic width multiplied by height accepted for one image. */
   maxImagePixels?: number
+  /** Maximum bytes accepted for one attached file. */
+  maxFileBytes?: number
+  /** Maximum file count accepted in one submitted message. */
+  maxFilesPerMessage?: number
+  /** Maximum aggregate file bytes accepted in one submitted message. */
+  maxMessageFileBytes?: number
 }
 ```
 
-来源：[`packages/attachment/attachment-local/src/index.ts:24`](../packages/attachment/attachment-local/src/index.ts)
+来源：[`packages/attachment/attachment-local/src/index.ts:30`](../packages/attachment/attachment-local/src/index.ts)
 
 <a id="deepseek-aidsh-bash-local"></a>
 

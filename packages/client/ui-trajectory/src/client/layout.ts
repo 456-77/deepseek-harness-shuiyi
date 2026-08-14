@@ -791,6 +791,16 @@ function assistantSourceBlock(block: AssistantBlock): TrajectorySourceBlock {
       type: 'image',
       content: stringifySourceValue(block.attachment),
     }
+    // Attached files are user input, not model output: the record names the
+    // file and its materialization instead of echoing content.
+    case 'file': return {
+      type: 'file',
+      content: stringifySourceValue({
+        name: block.name,
+        size: block.size,
+        ...block.path === undefined ? {} : { path: block.path },
+      }),
+    }
     case 'other': return sourceBlock(block.block)
   }
 }

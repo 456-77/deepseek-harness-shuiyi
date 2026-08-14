@@ -97,6 +97,11 @@ describe('session.history projections block', () => {
       mediaTypes: ['image/png'] as const,
     }
     await ctx.plugin(class extends AttachmentStore {
+      readonly fileLimits = {
+        maxFileBytes: 5 * 1024 * 1024,
+        maxFilesPerMessage: 10,
+        maxMessageFileBytes: 25 * 1024 * 1024,
+      }
       readonly imageLimits = limits
       validateImage(): Promise<void> { return Promise.resolve() }
       saveImage(): Promise<never> { return Promise.reject(new Error('unused')) }

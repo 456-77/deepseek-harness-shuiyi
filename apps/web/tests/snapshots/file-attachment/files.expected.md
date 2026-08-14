@@ -1,0 +1,25 @@
+- banner:
+  - navigation "Session hierarchy":
+    - button "Review the attached files" [disabled]
+  - button "Session log":
+    - text: Session log
+    - img
+  - tablist:
+    - tab "Chat" [selected]
+    - tab "Trajectory"
+- list "Pending files":
+  - listitem "README.md": README.md 19B text
+  - listitem "blob.bin": blob.bin 4KB binary
+- text: Review the attached files 7/25 {{clock}}
+- button "Copy":
+  - img
+- textbox "Message the agent"
+- button "Attach files"
+- button "Commands":
+  - img
+- 'button "Access mode, current: Workspace Write"': Workspace Write
+- button "Select model, current DeepSeek-V4-Flash":
+  - text: DeepSeek-V4-Flash
+  - img
+- button "Send message" [disabled]
+- text: 1 turns · 1 steps

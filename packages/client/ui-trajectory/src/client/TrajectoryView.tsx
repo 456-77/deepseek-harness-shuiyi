@@ -47,6 +47,7 @@ function timelineBlock(block: AssistantBlock): AssistantBlock {
     case 'text': return { kind: 'text', text: '' }
     case 'reasoning': return { kind: 'reasoning', text: '' }
     case 'image': return block
+    case 'file': return { kind: 'file', name: block.name, mediaType: block.mediaType, size: block.size }
     case 'tool-call': return {
       kind: 'tool-call',
       callId: block.callId,

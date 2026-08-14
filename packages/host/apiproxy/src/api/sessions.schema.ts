@@ -15,7 +15,7 @@ import type {
   ModelReasoningEffort, ModelSelection, SessionListMetadata, SessionProjectionsBlock, SessionSearchItem, SessionSummary,
 } from './sessions.ts'
 import type { ToolEventView } from './events.ts'
-import type { AttachmentIdType, ImageAttachmentLimits, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentIdType, FileAttachmentLimits, ImageAttachmentLimits, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { WorkspaceId } from './workspace.ts'
 import {
   SESSION_SEARCH_RESULT_LIMIT,
@@ -226,6 +226,15 @@ export const sessionListMetadataProjectionSchema: z.ZodType<SessionListMetadata>
  * `readonly ImageMediaType[]` to `string[]`; on the JSON wire the two
  * serialize identically, so the cast records exactly that widening.
  */
+/**
+ * fileLimits projection unit schema (host-side view validation).
+ */
+export const fileLimitsProjectionSchema = z.object({
+  maxFileBytes: z.number().int().positive(),
+  maxFilesPerMessage: z.number().int().positive(),
+  maxMessageFileBytes: z.number().int().positive(),
+}) as unknown as z.ZodType<FileAttachmentLimits>
+
 export const imageLimitsProjectionSchema = z.object({
   maxImageBytes: z.number().int().positive(),
   maxImagesPerMessage: z.number().int().positive(),
@@ -282,6 +291,7 @@ export const imageMediaTypeSchema = z.union([
 export const promptContentPartSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }),
   z.object({ type: z.literal('image'), mediaType: imageMediaTypeSchema, data: z.string(), name: z.string().optional() }),
+  z.object({ type: z.literal('file'), name: z.string(), mediaType: z.string(), size: z.number().int().nonnegative(), data: z.string() }),
 ])
 
 /** session.prompt request payload, including optional browser-local request provenance. */
