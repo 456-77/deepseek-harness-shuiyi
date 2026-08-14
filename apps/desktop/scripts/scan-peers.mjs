@@ -35,6 +35,25 @@ const SEED_PACKAGES = [
   '@deepseek-ai/dsh-web-app',
 ]
 
+// Agent-preset compositions (apps/cli's shipped presets, copied into this
+// shell's config at build time) reference plugins that no package.json
+// depends on — dsh-persona, dsh-tool-ask-user and friends — so they must
+// join the seeds too, or a preset mount would fail to resolve them from the
+// packaged tree. Scan the preset manifests' `name:` rows; subpath specifiers
+// (…/list-agents) reduce to their owning package.
+for (const preset of readdirSync(join(ROOT, 'apps/cli/config/agent-presets'))) {
+  const presetFile = join(ROOT, 'apps/cli/config/agent-presets', preset, 'agent.cordis.yml')
+  let content
+  try {
+    content = readFileSync(presetFile, 'utf8')
+  } catch {
+    continue // Not a preset directory (e.g. a stray file) — ignore.
+  }
+  for (const match of content.matchAll(/name:\s*['"]?(@deepseek-ai\/[\w-]+)/g)) {
+    if (!SEED_PACKAGES.includes(match[1])) SEED_PACKAGES.push(match[1])
+  }
+}
+
 // name -> package directory, from the workspace layout.
 const dirs = new Map()
 for (const group of ['packages', 'vendor', 'native/landlock-run/packages']) {
