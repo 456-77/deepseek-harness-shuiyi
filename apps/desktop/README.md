@@ -37,11 +37,14 @@ default), exactly as the CLI surfaces.
 ```sh
 pnpm run build:lib && pnpm run build:web   # harness artifacts + web dist
 pnpm --filter @deepseek-ai/dsh-desktop run build   # tsc + asset copy
-pnpm --filter @deepseek-ai/dsh-desktop run pack    # electron-builder → apps/desktop/dist
+pnpm --filter @deepseek-ai/dsh-desktop run pack    # electron-builder → apps/desktop/release
 ```
 
-The `pack` script runs electron-builder with `asar: false`: the Cordis loader
-resolves out-of-tree plugins through Windows junctions under
+The `pack` script runs [`scripts/pack.mjs`](scripts/pack.mjs), which pins the
+binary mirrors (`ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR`, defaulting
+to the npmmirror mirrors so GitHub-hosted downloads work on restricted
+networks) and then invokes electron-builder with `asar: false`: the Cordis
+loader resolves out-of-tree plugins through Windows junctions under
 `$DSH_HOME/profiles/node_modules`, and a junction target must be a real
 directory — an `app.asar` path is a file to the OS, so an archive would break
 plugin resolution. Real files also keep worker scripts and native addons

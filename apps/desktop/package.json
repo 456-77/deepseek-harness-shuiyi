@@ -9,8 +9,8 @@
   "scripts": {
     "build": "tsc -b && node scripts/copy-assets.mjs",
     "start": "electron .",
-    "pack": "electron-builder --win",
-    "pack:dir": "electron-builder --win --dir"
+    "pack": "node scripts/pack.mjs --win",
+    "pack:dir": "node scripts/pack.mjs --win --dir"
   },
   "dependencies": {
     "@babel/code-frame": "^7.29.0",

@@ -1,7 +1,7 @@
 appId: ai.deepseek.harness
 productName: DeepSeek Harness
 directories:
-  output: dist
+  output: release
   buildResources: build
 files:
   - lib/**/*
